@@ -1,0 +1,35 @@
+# Python / editor / OS
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+Thumbs.db
+
+# Local secrets and transient state
+.env
+.env.*
+*.log
+*.tmp
+*.part
+*.partial
+.manual_cues.previous.json
+manual_cues*.previous.json
+
+# Local media and render outputs are never part of the skill repository
+*.mp4
+*.mkv
+*.mov
+*.wav
+*.mp3
+*.flac
+*.aac
+*.m4a
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.zip
+*.zst
+_render_*/
+_cache/
+node_modules/

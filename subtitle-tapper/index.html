@@ -1,0 +1,109 @@
+<!doctype html>
+<!-- code2video subtitle-tapper © 2026 4everzz — https://github.com/4everzz/code2video | PolyForm Noncommercial 1.0.0; noncommercial use only; see LICENSE and NOTICE.md. -->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>字幕打点台 · 正文纸</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%239e2f36%27/%3E%3Ctext x=%2732%27 y=%2744%27 text-anchor=%27middle%27 font-size=%2738%27 fill=%27%23ffe8cf%27%3E字%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="seal">字</span><div><h1>字幕打点台</h1><p id="project-subtitle">正文纸 · 逐字卡点</p></div></div>
+    <div class="top-actions">
+      <span id="save-state" class="pill muted">载入中…</span>
+      <button id="btn-reset" class="btn ghost" title="恢复为载入时的基线时间">重置基线</button>
+      <button id="btn-save" class="btn primary">保存到项目</button>
+      <button id="btn-export" class="btn ghost">下载 JSON</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="rail" aria-label="歌词句目">
+      <div class="rail-head"><span>歌词句目</span><small id="edit-count"></small></div>
+      <div id="line-list" class="line-list"></div>
+      <div class="rail-note"><strong>锁定区</strong><span>绿色锁定的字不会改动。只开放用户指出的问题字词。</span></div>
+    </aside>
+
+    <section class="studio">
+      <div class="stage-card">
+        <div class="stage-head"><span>字幕预览</span><span id="theme-hint">简化节奏预览 · 最终钢印由渲染器生成</span></div>
+        <div class="stage" id="stage" aria-live="polite">
+          <div class="grain"></div>
+          <div id="preview-line" class="preview-line"></div>
+          <div id="stage-empty" class="stage-empty">按 P 播放，听声音出现的时刻点击对应方格</div>
+          <div class="stage-time"><span id="clock">00:00.000</span><span id="frame-clock">f0000</span><span id="speed-badge">1.00×</span></div>
+        </div>
+      </div>
+
+      <div class="transport">
+        <div class="transport-main">
+          <button id="btn-play" class="icon-btn" title="播放 / 暂停 (P)" aria-label="播放">▶</button>
+          <button id="btn-back" class="icon-btn small" title="后退 1 秒">−1s</button>
+          <button id="btn-forward" class="icon-btn small" title="前进 1 秒">+1s</button>
+          <input id="seek" class="seek" type="range" min="0" max="84.9667" step="0.001" value="0" aria-label="音频时间轴">
+          <span id="duration-label" class="mono">00:00.000 / 01:25.000</span>
+          <label class="speed">速度
+            <select id="speed"><option value="1">1.00×</option><option value="0.75">0.75×</option><option value="0.5">0.50×</option></select>
+          </label>
+        </div>
+        <div class="transport-sub">
+          <label class="volume" title="只调节浏览器试听音量，不修改原曲、字幕时间或最终成片音量"><span>监听音量</span><input id="volume" type="range" min="0" max="100" step="1" value="35" aria-label="调试监听音量"><output id="volume-output">35%</output></label>
+          <label class="loop"><input id="loop" type="checkbox" checked> 循环本段</label>
+          <div class="lead-in" title="每句播放前的准备留白；只用于试听，不改变音频或成片。留白期间不能打点。"><span>开头留白</span><button type="button" id="lead-minus" class="lead-step" aria-label="减少半秒">−</button><input id="lead-seconds" type="number" min="0" max="15" step="0.5" value="0" aria-label="当前句开头留白秒数"><span>秒</span><button type="button" id="lead-plus" class="lead-step" aria-label="增加半秒">＋</button><button type="button" id="lead-zero" class="lead-zero">不留白</button></div>
+          <label class="offset">输出延迟补偿 <input id="latency" type="number" min="-300" max="300" step="5" value="0"> ms <span class="help" title="蓝牙耳机等声音到达耳朵比播放器时间晚时填正数，记录时会从播放器时间中减去它">?</span></label>
+          <span class="hint"><kbd>P</kbd> 播放/暂停　<kbd>空格</kbd> 打点　<kbd>←</kbd><kbd>→</kbd> 微调一帧　<kbd>Ctrl+Z</kbd> 撤销</span>
+        </div>
+      </div>
+
+      <div class="paper-work">
+        <div class="paper-head">
+          <div><span class="eyebrow">正文纸</span><h2 id="line-heading">选择一句歌词</h2></div>
+          <div id="line-status" class="line-status"></div>
+        </div>
+        <p class="paper-tip">普通点击一次只选中一个格；把一个可调格拖到相邻格上，就能合成一组。也可按住 Ctrl/Shift 多选后点合并。已锁定的格子不能修改。</p>
+        <div id="paper" class="paper" aria-label="歌词正文格"></div>
+        <div class="style-bar" id="style-bar" aria-label="所选字幕样式">
+          <span class="style-title">所选格的样式</span>
+          <div class="strength-set" role="group" aria-label="出场力度">
+            <span class="style-name">出场力度</span>
+            <button type="button" class="strength-btn" data-strength="1">轻</button>
+            <button type="button" class="strength-btn" data-strength="2">标准</button>
+            <button type="button" class="strength-btn" data-strength="3">强</button>
+            <button type="button" class="strength-btn" data-strength="4">重击</button>
+          </div>
+          <label class="style-check"><input id="style-bold" type="checkbox"> 加粗</label>
+          <label class="style-check"><input id="style-red" type="checkbox"> 标红／强调色</label>
+          <span id="style-hint" class="style-hint">先点选一个已经定时的可调格</span>
+        </div>
+        <div class="paper-actions">
+          <button id="btn-merge" class="btn ink">合并所选</button>
+          <button id="btn-split" class="btn ghost-dark">拆开所选</button>
+          <button id="btn-clear-sel" class="btn text">取消选择</button>
+          <div class="spacer"></div>
+          <button id="btn-nudge-minus" class="btn ghost-dark" title="所选组提前一帧；只微调出场时刻，不移动位置">提前一帧 ←</button>
+          <button id="btn-nudge-plus" class="btn ghost-dark" title="所选组推后一帧">推后一帧 →</button>
+        </div>
+      </div>
+
+      <div class="record-bar" id="record-bar">
+        <div class="record-copy"><strong id="record-title">听歌打点</strong><span id="record-help">点“重录本段”后，按唱歌顺序点击方框；也可以按空格。</span></div>
+        <div class="coarse-panel" id="coarse-panel" hidden>
+          <button type="button" id="tap-pad" class="tap-pad"><span>打拍</span><small>鼠标点击 / 空格</small></button>
+          <div class="coarse-copy"><strong id="tap-progress">准备粗打</strong><span id="tap-next">默认一字一拍，系统按顺序拆字</span></div>
+        </div>
+        <div class="record-actions">
+          <button id="btn-review" class="btn review">播放本段检查</button>
+          <button id="btn-coarse" class="btn coarse">● 粗打整句 · 一字一拍</button>
+          <button id="btn-record" class="btn stamp">● 重录本段</button>
+          <button id="btn-undo" class="btn ghost-dark">撤销一步</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
