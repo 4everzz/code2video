@@ -13,7 +13,8 @@
     <div class="brand"><span class="seal">字</span><div><h1>字幕打点台</h1><p id="project-subtitle">正文纸 · 逐字卡点</p></div></div>
     <div class="top-actions">
       <span id="save-state" class="pill muted">载入中…</span>
-      <button id="btn-reset" class="btn ghost" title="恢复为载入时的基线时间">重置基线</button>
+      <button id="btn-overview" class="btn overview-trigger" title="查看整首歌的时间线、分句状态和字组统计">全曲总览</button>
+      <button id="btn-reset" class="btn ghost" title="将整首曲子恢复为载入时的基线（会二次确认）">重置基线</button>
       <button id="btn-save" class="btn primary">保存到项目</button>
       <button id="btn-export" class="btn ghost">下载 JSON</button>
     </div>
@@ -108,6 +109,47 @@
       </div>
     </section>
   </main>
+
+  <div id="overview-modal" class="overview-modal" hidden role="dialog" aria-modal="true" aria-labelledby="overview-title">
+    <div class="overview-panel">
+      <header class="overview-head">
+        <div><span class="eyebrow">FULL SONG</span><h2 id="overview-title">全曲总览</h2><p id="overview-subtitle"></p></div>
+        <button type="button" id="overview-close" class="overview-close">关闭</button>
+      </header>
+      <div class="overview-body">
+        <div id="overview-stats" class="overview-stats"></div>
+        <section class="overview-card" aria-label="全曲时间线">
+          <div class="overview-card-head"><strong>分句时间线</strong><span>色块长度按时间比例显示 · 点击任一句跳回编辑</span></div>
+          <div class="overview-timeline-scroll"><div id="overview-timeline" class="overview-timeline"></div></div>
+        </section>
+        <section class="overview-card" aria-label="分句明细">
+          <div class="overview-card-head"><strong>分句明细</strong><span>实际显示区间、时长、字组和锁定状态</span></div>
+          <div class="overview-table-wrap">
+            <table class="overview-table">
+              <thead><tr><th>#</th><th>状态</th><th>歌词</th><th>显示区间</th><th>时长</th><th>字数 / 格数</th></tr></thead>
+              <tbody id="overview-table-body"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div id="reset-modal" class="overview-modal confirm-modal" hidden role="dialog" aria-modal="true" aria-labelledby="reset-title">
+    <div class="confirm-panel">
+      <div class="confirm-mark">!</div>
+      <div class="confirm-copy">
+        <h2 id="reset-title">重置整首曲子的基线？</h2>
+        <p id="reset-scope">这不是只重置当前句，而是整首曲子的全部句目。</p>
+        <p class="confirm-detail">会清除整首曲子的手动时间、合并分组，以及字号、出场力度、加粗、标红样式，恢复为载入时配置的原始基线与初始锁定范围。</p>
+        <p class="confirm-warning">确认后、保存或切换句子之前，可以点“撤销一步”恢复；一旦保存或切换，整曲手动表会被重置结果覆盖。</p>
+      </div>
+      <div class="confirm-actions">
+        <button type="button" id="reset-cancel" class="btn ghost-dark">取消</button>
+        <button type="button" id="reset-confirm" class="btn reset-danger">确认重置全曲</button>
+      </div>
+    </div>
+  </div>
 
   <div id="toast" class="toast" role="status"></div>
   <script src="/app.js"></script>
