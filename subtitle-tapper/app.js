@@ -66,6 +66,20 @@ function setInitialBounds(lines){
     if(ln.end<=ln.start+0.10)ln.end=Math.min(duration,ln.start+1.0);
   }
 }
+function repairMergedGroupFrames(groups){
+  for(let i=0;i<groups.length;i++){
+    const g=groups[i];if(g.chars.length<2)continue;
+    let prev=null,next=null;
+    for(let j=i-1;j>=0;j--){if(groups[j].frame!==null){prev=groups[j];break;}}
+    for(let j=i+1;j<groups.length;j++){if(groups[j].frame!==null){next=groups[j];break;}}
+    const invalid=g.frame===null||(prev&&g.frame<=prev.frame)||(next&&g.frame>=next.frame);
+    if(!invalid)continue;
+    const min=prev?prev.frame+1:0,max=next?next.frame-1:project.durationFrames-1;
+    let f=Number.isInteger(g.chars[0].baseline)?g.chars[0].baseline:null;
+    if(f===null||f<min||f>max)f=Math.min(max,Math.max(min,prev?prev.frame+1:max));g.frame=f;
+  }
+  return groups;
+}
 function restoreSaved(saved, fresh){
   if(!saved || !Array.isArray(saved.lines)) return false;
   try{
@@ -80,7 +94,7 @@ function restoreSaved(saved, fresh){
         ng.push({id:sg.id,row:chars[0].row,heavy:chars[0].heavy,editable:Boolean(sg.editable),frame:sg.frame,chars,strength:Number.isInteger(sg.strength)&&sg.strength>=1&&sg.strength<=4?sg.strength:(chars[0].heavy?3:2),bold:sg.bold===undefined?true:Boolean(sg.bold),red:sg.red===undefined?Boolean(chars[0].heavy):Boolean(sg.red),fontScale:normalizeFontScale(sg.fontScale)});
       }
       if(used.size!==byKey.size)throw Error('missing chars');
-      const lineEditable=ng.some(g=>g.editable);ng.forEach(g=>g.editable=lineEditable);line.groups=ng;line.editable=lineEditable;
+      const lineEditable=ng.some(g=>g.editable);ng.forEach(g=>g.editable=lineEditable);line.groups=repairMergedGroupFrames(ng);line.editable=lineEditable;
     }
     state.gid=Date.now(); return true;
   }catch(e){console.warn('saved state ignored',e);return false;}
@@ -250,16 +264,16 @@ function finishDrop(gid,charKey,targetId,outside){
     const ci=src.chars.findIndex(c=>c.key===charKey),si=line.groups.indexOf(src),c=src.chars[ci];
     if(targetId){
       const tg=line.groups.find(g=>g.id===targetId),ti=line.groups.indexOf(tg);let ng;
-      if(ci===src.chars.length-1&&ti===si+1){pushUndo();const prefix=src.chars.slice(0,ci);ng={id:'u'+(state.gid++),row:src.row,heavy:src.heavy,editable:true,frame:null,chars:[c,...tg.chars],...cloneStyle(src)};line.groups.splice(si,2,...(prefix.length?[extractedGroup(src,prefix)]:[]),ng);}
-      else if(ci===0&&ti===si-1){pushUndo();const suffix=src.chars.slice(1);ng={id:'u'+(state.gid++),row:src.row,heavy:src.heavy,editable:true,frame:null,chars:[...tg.chars,c],...cloneStyle(src)};line.groups.splice(ti,2,ng,...(suffix.length?[extractedGroup(src,suffix)]:[]));}
+      if(ci===src.chars.length-1&&ti===si+1){pushUndo();const prefix=src.chars.slice(0,ci),frame=src.frame;ng={id:'u'+(state.gid++),row:src.row,heavy:src.heavy,editable:true,frame,chars:[c,...tg.chars],...cloneStyle(src)};line.groups.splice(si,2,...(prefix.length?[extractedGroup(src,prefix)]:[]),ng);}
+      else if(ci===0&&ti===si-1){pushUndo();const suffix=src.chars.slice(1),frame=tg.frame;ng={id:'u'+(state.gid++),row:src.row,heavy:src.heavy,editable:true,frame,chars:[...tg.chars,c],...cloneStyle(tg)};line.groups.splice(ti,2,ng,...(suffix.length?[extractedGroup(src,suffix)]:[]));}
       else{toast('这个字只能拖到组外拆出，或与紧邻的同字号组合并',true);return;}
-      state.selection=new Set([ng.id]);state.dirty=true;state.previewKey='__force__';renderAll();toast(`已把「${c.ch}」拖入相邻组，合成待打点组`);return;
+      state.selection=new Set([ng.id]);state.dirty=true;state.previewKey='__force__';renderAll();toast(`已把「${c.ch}」拖入相邻组，沿用最左字原始节拍 f${ng.frame}`);return;
     }
     if(!outside||src.chars.length<2){toast('把组内某个字拖到格子外面，就能单独拆出来',true);return;}
     pushUndo();const prefix=src.chars.slice(0,ci),suffix=src.chars.slice(ci+1),parts=[];if(prefix.length)parts.push(extractedGroup(src,prefix));const alone=extractedGroup(src,[c]);parts.push(alone);if(suffix.length)parts.push(extractedGroup(src,suffix));line.groups.splice(si,1,...parts);state.selection=new Set([alone.id]);state.dirty=true;state.previewKey='__force__';renderAll();toast(`已把「${c.ch}」拖出来成为独立的字，时间暂时保留`);return;
   }
   if(!targetId)return;const tg=line.groups.find(g=>g.id===targetId);if(!canMergeWhole(src,tg)){toast('只能拖到紧邻、同类且字体大小相同的可调格',true);return;}
-  const si=line.groups.indexOf(src),ti=line.groups.indexOf(tg),left=Math.min(si,ti),ordered=si<ti?[src,tg]:[tg,src];pushUndo();const ng={id:'u'+(state.gid++),row:ordered[0].row,heavy:ordered[0].heavy,editable:true,frame:null,chars:ordered.flatMap(g=>g.chars),...cloneStyle(ordered[0])};line.groups.splice(left,2,ng);state.selection=new Set([ng.id]);state.dirty=true;state.previewKey='__force__';renderAll();toast(`已把相邻字拖成一组「${lineText(ng)}」。其他格时间保留，这一组等待补打点`);
+  const si=line.groups.indexOf(src),ti=line.groups.indexOf(tg),left=Math.min(si,ti),ordered=si<ti?[src,tg]:[tg,src];pushUndo();const ng={id:'u'+(state.gid++),row:ordered[0].row,heavy:ordered[0].heavy,editable:true,frame:null,chars:ordered.flatMap(g=>g.chars),...cloneStyle(ordered[0])};ng.frame=ordered[0].frame;line.groups.splice(left,2,ng);state.selection=new Set([ng.id]);state.dirty=true;state.previewKey='__force__';renderAll();toast(`已把相邻字拖成一组「${lineText(ng)}」，沿用最左字原始节拍 f${ng.frame}`);
 }
 function mergeSelection(){
   const line=currentLine();let sel=line.groups.filter(g=>state.selection.has(g.id));
@@ -270,7 +284,7 @@ function mergeSelection(){
   if(new Set(sel.map(g=>g.row)).size>1){toast('不要跨换行合并；它们不在正文纸的同一行',true);return;}
   if(new Set(sel.map(g=>g.heavy)).size>1){toast('强调字和普通字字号不同，不能合在同一格',true);return;}
   if(new Set(sel.map(g=>normalizeFontScale(g.fontScale))).size>1){toast('字体大小不同的格不能合并；先调成相同大小',true);return;}
-  pushUndo();const ordered=idx.map(i=>line.groups[i]);const ng={id:'u'+(state.gid++),row:ordered[0].row,heavy:ordered[0].heavy,editable:true,frame:null,chars:ordered.flatMap(g=>g.chars),strength:ordered[0].strength??(ordered[0].heavy?3:2),bold:ordered[0].bold!==false,red:Boolean(ordered[0].red),fontScale:normalizeFontScale(ordered[0].fontScale)};line.groups.splice(idx[0],idx.length,ng);state.selection.clear();state.mode='review';state.dirty=true;state.previewKey='__force__';renderAll();toast(`已合并为「${lineText(ng)}」。点“继续打点”只补这一格，已标好的其他格保留`);
+  pushUndo();const ordered=idx.map(i=>line.groups[i]);const ng={id:'u'+(state.gid++),row:ordered[0].row,heavy:ordered[0].heavy,editable:true,frame:ordered[0].frame,chars:ordered.flatMap(g=>g.chars),strength:ordered[0].strength??(ordered[0].heavy?3:2),bold:ordered[0].bold!==false,red:Boolean(ordered[0].red),fontScale:normalizeFontScale(ordered[0].fontScale)};line.groups.splice(idx[0],idx.length,ng);state.selection.clear();state.mode='review';state.dirty=true;state.previewKey='__force__';renderAll();toast(`已合并为「${lineText(ng)}」，沿用最左字原始节拍 f${ng.frame}`);
 }
 function splitSelection(){
   const line=currentLine();const sel=line.groups.filter(g=>state.selection.has(g.id));
