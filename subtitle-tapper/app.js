@@ -192,7 +192,7 @@ function renderAll(){renderLineList();renderPaper();savePill();updatePreview(tru
 async function selectLine(id){if(state.mode==='mark'||state.mode==='coarse'){toast('正在录制，请先完成或按 Esc／暂停停止');return;}if(state.preRoll){cancelPreRoll();audio.pause();}if(id===state.selectedLine)return;if(switchingLine)return;switchingLine=true;try{if(state.dirty){const ok=await saveToProject('switch');if(!ok)return;}state.selectedLine=id;state.mode='review';state.selection.clear();state.previewKey='__force__';audio.pause();renderAll();seekLineStart();}finally{switchingLine=false;}}
 let pressState=null,suppressClickUntil=0,ghostEl=null;
 function clearDropHints(){document.querySelectorAll('.drop-target,.dragging-source').forEach(x=>x.classList.remove('drop-target','dragging-source'));document.body.classList.remove('extract-ready');}
-function cancelLongPress(){if(pressState){clearTimeout(pressState.timer);pressState=null;}if(ghostEl){ghostEl.remove();ghostEl=null;}clearDropHints();}
+function cancelLongPress(){if(pressState){clearTimeout(pressState.timer);try{if(pressState.tile?.hasPointerCapture?.(pressState.pointerId))pressState.tile.releasePointerCapture(pressState.pointerId);}catch(_){}pressState=null;}if(ghostEl){ghostEl.remove();ghostEl=null;}clearDropHints();}
 function toggleLineLock(id){
   if(state.mode==='mark'||state.mode==='coarse'||state.preRoll){toast('先停止打点或取消准备，再切换整句锁定',true);return;}
   const line=state.lines.find(l=>l.id===id);if(!line)return;refreshLineMeta(line);
@@ -211,10 +211,12 @@ function onGroupClick(id,e){
 }
 function beginLongPress(e,g){
   if(e.button!==0||state.mode!=='review'||!g.editable)return;
-  const charEl=e.target.closest('.char-glyph'),multi=g.chars.length>1;if(multi&&!charEl)return;
-  cancelLongPress();const tile=e.currentTarget,charKey=multi?charEl.dataset.charKey:null;
-  pressState={gid:g.id,charKey,pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,active:false,tile};
-  pressState.timer=setTimeout(()=>activateLongPress(tile,e.clientX,e.clientY),320);
+  const charEl=e.target.closest('.char-glyph'),multi=g.chars.length>1,startX=e.clientX,startY=e.clientY,pointerId=e.pointerId;
+  const charKey=multi&&charEl?charEl.dataset.charKey:null;
+  cancelLongPress();const tile=e.currentTarget;
+  pressState={gid:g.id,charKey,pointerId,startX,startY,active:false,tile};
+  try{tile.setPointerCapture?.(pointerId);}catch(_){}
+  pressState.timer=setTimeout(()=>activateLongPress(tile,startX,startY),300);
 }
 function activateLongPress(tile,x,y){
   if(!pressState)return;pressState.active=true;tile.classList.add('dragging-source');
@@ -233,11 +235,11 @@ function dropTargetAt(x,y){
   if(!tile||tile.dataset.group===src.id)return{target:null,outside:false};const tg=line.groups.find(g=>g.id===tile.dataset.group);return{target:tg&&canMergeWhole(src,tg)?tg.id:null,outside:false};
 }
 function onLongPressMove(e){
-  if(!pressState||e.pointerId!==pressState.pointerId)return;if(!pressState.active){if(Math.hypot(e.clientX-pressState.startX,e.clientY-pressState.startY)>7)cancelLongPress();return;}
+  if(!pressState||e.pointerId!==pressState.pointerId)return;if(!pressState.active){if(Math.hypot(e.clientX-pressState.startX,e.clientY-pressState.startY)>14)cancelLongPress();return;}
   e.preventDefault();moveGhost(e.clientX,e.clientY);document.querySelectorAll('.drop-target').forEach(x=>x.classList.remove('drop-target'));const info=dropTargetAt(e.clientX,e.clientY);if(info.target){const tile=document.querySelector(`.group[data-group="${info.target}"]`);tile?.classList.add('drop-target');}document.body.classList.toggle('extract-ready',Boolean(info.outside&&pressState.charKey));
 }
 function onLongPressEnd(e){
-  if(!pressState||e.pointerId!==pressState.pointerId)return;if(!pressState.active){clearTimeout(pressState.timer);pressState=null;clearDropHints();return;}
+  if(!pressState||e.pointerId!==pressState.pointerId)return;if(!pressState.active){cancelLongPress();return;}
   e.preventDefault();const {gid,charKey}=pressState,info=dropTargetAt(e.clientX,e.clientY);suppressClickUntil=performance.now()+100;cancelLongPress();finishDrop(gid,charKey,info.target,info.outside);
 }
 function cloneStyle(g){return{strength:g.strength??(g.heavy?3:2),bold:g.bold!==false,red:Boolean(g.red),fontScale:normalizeFontScale(g.fontScale)};}
