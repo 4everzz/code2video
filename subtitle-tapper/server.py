@@ -128,6 +128,8 @@ class Tapper:
                 rows[row].append({"text": "".join(e[1] for e in es), "kw": g["text"] if heavy else "",
                                   "chars": [frame / self.fps] * len(es), "impact": [frame + 1] * len(es),
                                   "strength": strength, "bold": bold, "red": red})
+            if len({bool(g.get("editable")) for g in groups}) != 1:
+                raise ValueError(f"第 {i} 句必须按整句统一锁定或解锁")
             if seen != emitter:
                 raise ValueError(f"第 {i} 句有漏字、重字或换了顺序")
             out = {"i": i, "rows": rows}

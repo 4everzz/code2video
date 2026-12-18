@@ -39,8 +39,9 @@ function normalize(raw, bounds, targets, fps){
     ln.rows.forEach((row,ri)=>row.forEach(p=>{
       for(let q=0;q<p.text.length;q++){chars.push({key:ln.i+':'+ci,index:ci,ch:p.text[q],row:ri,heavy:Boolean(p.kw),baseline:p.impact[q]-1});ci++;}
     }));
-    const groups=chars.map(c=>({id:'b'+c.key,row:c.row,heavy:c.heavy,editable:targets.has(c.key),frame:c.baseline,chars:[c],...defaultStyle(c.heavy)}));
-    lines.push({id:ln.i,text:chars.map(c=>c.ch).join(''),raw:ln,groups,endHold:ln.end_hold??null,bounds:bounds[ln.i],editable:groups.some(g=>g.editable),start:0,end:0});
+    const lineEditable=chars.some(c=>targets.has(c.key));
+    const groups=chars.map(c=>({id:'b'+c.key,row:c.row,heavy:c.heavy,editable:lineEditable,frame:c.baseline,chars:[c],...defaultStyle(c.heavy)}));
+    lines.push({id:ln.i,text:chars.map(c=>c.ch).join(''),raw:ln,groups,endHold:ln.end_hold??null,bounds:bounds[ln.i],editable:lineEditable,start:0,end:0});
   }
   return lines;
 }
@@ -77,7 +78,8 @@ function restoreSaved(saved, fresh){
         if(sg.frame!==null&&(!Number.isInteger(sg.frame)||sg.frame<0||sg.frame>=project.durationFrames))throw Error('bad frame');
         ng.push({id:sg.id,row:chars[0].row,heavy:chars[0].heavy,editable:Boolean(sg.editable),frame:sg.frame,chars,strength:Number.isInteger(sg.strength)&&sg.strength>=1&&sg.strength<=4?sg.strength:(chars[0].heavy?3:2),bold:sg.bold===undefined?true:Boolean(sg.bold),red:sg.red===undefined?Boolean(chars[0].heavy):Boolean(sg.red)});
       }
-      if(used.size!==byKey.size)throw Error('missing chars'); line.groups=ng;
+      if(used.size!==byKey.size)throw Error('missing chars');
+      const lineEditable=ng.some(g=>g.editable);ng.forEach(g=>g.editable=lineEditable);line.groups=ng;line.editable=lineEditable;
     }
     state.gid=Date.now(); return true;
   }catch(e){console.warn('saved state ignored',e);return false;}
@@ -86,7 +88,7 @@ function snapshot(){return JSON.stringify(state.lines.map(l=>l.groups));}
 function pushUndo(){state.history.push(snapshot());if(state.history.length>80)state.history.shift();}
 function undo(){if(!state.history.length){toast('没有可撤销的步骤');return;}if(state.preRoll)cancelPreRoll();let prev=state.history.pop();let data=JSON.parse(prev);state.lines.forEach((l,i)=>{l.groups=data[i];});state.selectedLine=Math.min(state.selectedLine,state.lines.length-1);state.mode='review';state.selection.clear();state.dirty=true;audio.pause();renderAll();toast('已撤销上一步');}
 function currentLine(){return state.lines[state.selectedLine];}
-function refreshLineMeta(line){line.editable=line.groups.some(g=>g.editable);return line.editable;}
+function refreshLineMeta(line){const editable=line.groups.some(g=>g.editable);line.groups.forEach(g=>g.editable=editable);line.editable=editable;return editable;}
 function editableGroups(line=currentLine()){return line.groups.filter(g=>g.editable);}
 function pendingGroups(line=currentLine()){return editableGroups(line).filter(g=>g.frame===null);}
 function lineText(g){return g.chars.map(c=>c.ch).join('');}
@@ -95,12 +97,19 @@ function manualObject(){
 }
 
 function renderLineList(){
-  ui.lineList.innerHTML='';let unlockedChars=0;
+  ui.lineList.innerHTML='';let unlockedChars=0;const capturing=state.mode==='mark'||state.mode==='coarse'||Boolean(state.preRoll);
   for(const l of state.lines){
-    const editable=refreshLineMeta(l);unlockedChars+=l.groups.filter(g=>g.editable).reduce((n,g)=>n+g.chars.length,0);
-    const b=document.createElement('button');b.className='line-item'+(l.id===state.selectedLine?' active':'')+(editable?' target':'')+(editable&&l.groups.filter(g=>g.editable).every(g=>g.frame!==g.chars[0].baseline)?' edited':'');
-    b.innerHTML=`<span class="num">${String(l.id+1).padStart(2,'0')}</span><span class="txt">${l.text}</span><span class="state">${editable?'可调':'🔒'}</span>`;
-    b.addEventListener('click',()=>selectLine(l.id));ui.lineList.appendChild(b);
+    const editable=refreshLineMeta(l);if(editable)unlockedChars+=l.groups.reduce((n,g)=>n+g.chars.length,0);
+    const row=document.createElement('div');row.className='line-row'+(l.id===state.selectedLine?' active':'');
+    const b=document.createElement('button');b.type='button';b.className='line-item'+(l.id===state.selectedLine?' active':'')+(editable?' target':'')+(editable&&l.groups.every(g=>g.frame!==g.chars[0].baseline)?' edited':'');
+    b.innerHTML=`<span class="num">${String(l.id+1).padStart(2,'0')}</span><span class="txt">${l.text}</span>`;
+    b.addEventListener('click',()=>selectLine(l.id));
+    const lock=document.createElement('button');lock.type='button';const lockBlocked=capturing||(editable&&l.groups.some(g=>g.frame===null));
+    lock.className='line-lock-toggle '+(editable?'unlocked':'locked');lock.textContent=editable?'🔓':'🔒';lock.disabled=lockBlocked;
+    lock.setAttribute('aria-pressed',String(!editable));lock.setAttribute('aria-label',lockBlocked?(capturing?'停止打点后再切换整句锁定':`「${l.text}」完成打点后再锁定`):(editable?`锁住整句「${l.text}」`:`解锁整句「${l.text}」`));
+    lock.title=lockBlocked?(capturing?'正在打点；先停止后再切换整句锁定':'本句还有待打定格，先完成打点再锁定'):(editable?`点一下锁住整句「${l.text}」`:`点一下解锁整句「${l.text}」`);
+    lock.addEventListener('click',()=>toggleLineLock(l.id));
+    row.append(b,lock);ui.lineList.appendChild(row);
   }
   $('#edit-count').textContent='当前可调 '+unlockedChars+' 字';
   ui.lineList.querySelector('.active')?.scrollIntoView({block:'nearest'});
@@ -115,28 +124,20 @@ function renderPaper(){
   const line=currentLine();refreshLineMeta(line);ui.paper.innerHTML='';
   $('#line-heading').textContent=`${String(line.id+1).padStart(2,'0')} · ${line.text}`;
   $('#paper').setAttribute('data-line',line.id);
-  const capturing=state.mode==='mark'||state.mode==='coarse';
   for(const g of line.groups){
-    const wrap=document.createElement('div');wrap.className='group-wrap';
-    const b=document.createElement('button');b.type='button';const isSel=state.selection.has(g.id);const isPending=g.frame===null;const isNext=state.mode==='mark'&&pendingGroups(line)[0]?.id===g.id;
+    const b=document.createElement('button');const isSel=state.selection.has(g.id);const isPending=g.frame===null;const isNext=state.mode==='mark'&&pendingGroups(line)[0]?.id===g.id;
     b.className='group'+(g.heavy?' heavy':'')+(g.red?' accent':'')+(g.editable?'':' locked')+(isSel?' selected':'')+(isPending?' pending':'')+(isNext?' next':'');b.dataset.group=g.id;b.setAttribute('aria-label',lineText(g)+(g.editable?'':' 已锁定'));
     b.innerHTML=`<span class="group-char">${g.chars.map(c=>`<span class="char-glyph" data-char-key="${c.key}">${c.ch}</span>`).join('')}</span><span class="group-time">${isPending?'待打点':`f${String(g.frame).padStart(4,'0')} · ${(g.frame/project.fps).toFixed(3)}s`}</span>`;
-    b.title=g.editable?(isPending?'等待点击打点':'单击只选这一格；长按后拖到相邻格可合成一组；长按组内某字拖出去可拆成单字'):'已锁定；点右侧的锁可解锁';
+    b.title=g.editable?(isPending?'等待点击打点':'单击只选这一格；长按后拖到相邻格可合成一组；长按组内某字拖出去可拆成单字'):'整句已锁定；点左侧句目旁的锁可解锁';
     b.addEventListener('click',e=>onGroupClick(g.id,e));
     if(g.editable&&state.mode==='review')b.addEventListener('pointerdown',e=>beginLongPress(e,g));
-    const lock=document.createElement('button');lock.type='button';const lockBlocked=capturing||(g.editable&&isPending);
-    lock.className='lock-toggle '+(g.editable?'unlocked':'locked');lock.textContent=g.editable?'🔓':'🔒';lock.disabled=lockBlocked;
-    lock.setAttribute('aria-pressed',String(!g.editable));lock.setAttribute('aria-label',lockBlocked?(g.editable&&isPending?`「${lineText(g)}」完成打点后再锁定`:'停止打点后再切换锁定'):(g.editable?`锁住「${lineText(g)}」`:`解锁「${lineText(g)}」`));
-    lock.title=lockBlocked?(g.editable&&isPending?'先完成这一格的打点，再锁定':'正在打点；先停止后再切换锁定'):(g.editable?`点一下锁住「${lineText(g)}」`:`点一下解锁「${lineText(g)}」`);
-    lock.addEventListener('click',()=>toggleGroupLock(g.id));
-    wrap.append(b,lock);ui.paper.appendChild(wrap);
+    ui.paper.appendChild(b);
   }
-  const sel=line.groups.filter(g=>state.selection.has(g.id));
-  const eg=editBounds(line,sel.length===1&&sel[0].editable?sel[0]:null);
+  const eg=editBounds(line);
   const listen=`试听 ${fmt(line.start)}–${fmt(line.end)} · 开头留白 ${getLead(line).toFixed(1)}s`;
-  const rangeLabel=sel.length===1&&sel[0].editable?`所选「${lineText(sel[0])}」可调范围`:'可调范围';
-  $('#line-status').textContent=(line.editable?`${rangeLabel}：f${eg.min}–f${eg.max}（首次可见帧）\n着纸落定 = 首次可见 + 1 帧`:'全部锁定 · 可点每格旁的锁解锁')+'\n'+listen;
-  ['#lead-seconds','#lead-minus','#lead-plus','#lead-zero'].forEach(id=>$(id).disabled=capturing);const sg=!capturing&&sel.length===1&&sel[0].editable?sel[0]:null;
+  $('#line-status').textContent=(line.editable?`整句可调 · f${eg.min}–f${eg.max}（首次可见帧）\n着纸落定 = 首次可见 + 1 帧`:'整句已锁定 · 点左侧锁可解锁')+'\n'+listen;
+  const sel=line.groups.filter(g=>state.selection.has(g.id));
+  const capturing=state.mode==='mark'||state.mode==='coarse';['#lead-seconds','#lead-minus','#lead-plus','#lead-zero'].forEach(id=>$(id).disabled=capturing);const sg=!capturing&&sel.length===1&&sel[0].editable?sel[0]:null;
   const curStrength=sg?(sg.strength??(sg.heavy?3:2)):null;
   document.querySelectorAll('.strength-btn').forEach(b=>{b.disabled=!sg;b.classList.toggle('active',sg&&Number(b.dataset.strength)===curStrength);});
   const boldBox=$('#style-bold'),redBox=$('#style-red');boldBox.disabled=!sg;redBox.disabled=!sg;boldBox.checked=sg?sg.bold!==false:false;redBox.checked=sg?Boolean(sg.red):false;boldBox.closest('label').classList.toggle('disabled',!sg);redBox.closest('label').classList.toggle('disabled',!sg);
@@ -162,18 +163,13 @@ function renderPaper(){
   }else if(pendingGroups(line).length){const n=pendingGroups(line).length;$('#record-title').textContent=`有 ${n} 组字尚未定时`;$('#record-help').textContent='点“继续打点”只补这些待定格，已标好的格会保留；正在播放时也可直接点红色虚线格记录当前时刻。';}
   else{$('#record-title').textContent='听歌打点';$('#record-help').textContent='点“重录本段”会清空本句可调格再重标。只想改某格，可先选中它；合并新格后可直接补打。记录的是首次明显出现帧。';}
 }
-function editBounds(line,group=null){
-  const hardMax=line.hardMax??(project.durationFrames-1);
-  if(group&&group.editable){
-    const i=line.groups.indexOf(group);let min=0,max=hardMax;
-    for(let j=i-1;j>=0;j--){if(line.groups[j].frame!==null){min=line.groups[j].frame+1;break;}}
-    for(let j=i+1;j<line.groups.length;j++){if(line.groups[j].frame!==null){max=Math.min(max,line.groups[j].frame-1);break;}}
-    return{min,max};
-  }
-  let min=0,max=hardMax;
-  const firstIndex=line.groups.findIndex(g=>g.editable),lastIndex=line.groups.findLastIndex(g=>g.editable);if(firstIndex<0)return{min,max};
-  for(let j=firstIndex-1;j>=0;j--){if(line.groups[j].frame!==null){min=line.groups[j].frame+1;break;}}
-  for(let j=lastIndex+1;j<line.groups.length;j++){if(line.groups[j].frame!==null){max=Math.min(max,line.groups[j].frame-1);break;}}
+function editBounds(line){
+  let min=0,max=line.hardMax??(project.durationFrames-1);
+  const eg=editableGroups(line); if(!eg.length)return{min,max};
+  const firstIndex=line.groups.findIndex(g=>g.editable);const lastIndex=line.groups.findLastIndex(g=>g.editable);
+  if(firstIndex>0 && line.groups[firstIndex-1].frame!==null)min=line.groups[firstIndex-1].frame+1;
+  // Editable override suffix must also stay before the next (possibly locked) group.
+  if(lastIndex+1<line.groups.length && line.groups[lastIndex+1].frame!==null)max=Math.min(max,line.groups[lastIndex+1].frame-1);
   return{min,max};
 }
 function workingKey(){return 'code2video.tapper.working.'+project.id;}
@@ -195,20 +191,19 @@ async function selectLine(id){if(state.mode==='mark'||state.mode==='coarse'){toa
 let pressState=null,suppressClickUntil=0,ghostEl=null;
 function clearDropHints(){document.querySelectorAll('.drop-target,.dragging-source').forEach(x=>x.classList.remove('drop-target','dragging-source'));document.body.classList.remove('extract-ready');}
 function cancelLongPress(){if(pressState){clearTimeout(pressState.timer);pressState=null;}if(ghostEl){ghostEl.remove();ghostEl=null;}clearDropHints();}
-function toggleGroupLock(id){
-  if(state.mode==='mark'||state.mode==='coarse'||state.preRoll){toast('先停止打点或取消准备，再切换锁定',true);return;}
-  const line=currentLine(),g=line.groups.find(x=>x.id===id);if(!g)return;
-  if(g.editable&&g.frame===null){toast(`「${lineText(g)}」还没定时，先完成打点再锁定`,true);return;}
-  pushUndo();g.editable=!g.editable;state.dirty=true;state.previewKey='__force__';
-  if(g.editable)state.selection=new Set([g.id]);else state.selection.clear();
-  refreshLineMeta(line);renderAll();
-  toast(g.editable?`已解锁「${lineText(g)}」，现在可修改时间、分组和样式`:`已锁住「${lineText(g)}」，后续不会改动它`);
+function toggleLineLock(id){
+  if(state.mode==='mark'||state.mode==='coarse'||state.preRoll){toast('先停止打点或取消准备，再切换整句锁定',true);return;}
+  const line=state.lines.find(l=>l.id===id);if(!line)return;refreshLineMeta(line);
+  if(line.editable&&pendingGroups(line).length){toast(`第 ${line.id+1} 句还有待打定格，先完成打点再锁定整句`,true);return;}
+  const next=!line.editable;pushUndo();line.groups.forEach(g=>g.editable=next);line.editable=next;
+  if(state.selectedLine===line.id)state.selection.clear();state.dirty=true;state.previewKey='__force__';renderAll();
+  toast(next?`已解锁整句「${line.text}」：整句都可修改`:`已锁住整句「${line.text}」：后续不会改动它`);
 }
 function onGroupClick(id,e){
   if(performance.now()<suppressClickUntil)return;const line=currentLine(),g=line.groups.find(x=>x.id===id);if(!g)return;
   if(state.mode==='coarse'){toast('粗打中：请点击“打拍”按钮或按空格');return;}
-  if(state.mode==='mark'){if(!g.editable){toast('这一格已锁定；点旁边的锁可先解锁');return;}stampGroup(id);return;}
-  if(!g.editable){toast('这一格已锁定；点旁边的锁可解锁，再修改');return;}
+  if(state.mode==='mark'){if(!g.editable){toast('整句已锁定；点左侧句目旁的锁可先解锁');return;}stampGroup(id);return;}
+  if(!g.editable){toast('整句已锁定；点左侧句目旁的锁可解锁，再修改');return;}
   if(g.frame===null){stampGroup(id);return;}
   const additive=Boolean(e&&(e.shiftKey||e.ctrlKey||e.metaKey));if(additive){if(state.selection.has(id))state.selection.delete(id);else state.selection.add(id);}else state.selection=new Set([id]);renderPaper();
 }
@@ -227,7 +222,7 @@ function activateLongPress(tile,x,y){
 function moveGhost(x,y){if(ghostEl){ghostEl.style.left=x+'px';ghostEl.style.top=y+'px';}}
 function canMergeWhole(a,b){if(!a||!b||!a.editable||!b.editable)return false;const line=currentLine();return Math.abs(line.groups.indexOf(a)-line.groups.indexOf(b))===1&&a.row===b.row&&a.heavy===b.heavy;}
 function dropTargetAt(x,y){
-  if(!pressState)return{target:null,outside:false};const el=document.elementFromPoint(x,y),tile=el?.closest('.group')||el?.closest('.group-wrap')?.querySelector('.group'),line=currentLine(),src=line.groups.find(g=>g.id===pressState.gid);if(!src)return{target:null,outside:true};
+  if(!pressState)return{target:null,outside:false};const el=document.elementFromPoint(x,y),tile=el?.closest('.group'),line=currentLine(),src=line.groups.find(g=>g.id===pressState.gid);if(!src)return{target:null,outside:true};
   if(pressState.charKey){
     const ci=src.chars.findIndex(c=>c.key===pressState.charKey),c=src.chars[ci],si=line.groups.indexOf(src);if(!tile)return{target:null,outside:true};
     const tid=tile.dataset.group;if(tid===src.id)return{target:null,outside:false};const tg=line.groups.find(g=>g.id===tid),ti=line.groups.indexOf(tg);
@@ -281,9 +276,7 @@ function splitSelection(){
 }
 function nudge(delta){
   const line=currentLine();const sel=line.groups.filter(g=>state.selection.has(g.id));if(sel.length!==1)return;const g=sel[0];if(!g.editable||g.frame===null)return;
-  const i=line.groups.indexOf(g),f=g.frame+delta;let prev=null,next=null;
-  for(let j=i-1;j>=0;j--){if(line.groups[j].frame!==null){prev=line.groups[j];break;}}
-  for(let j=i+1;j<line.groups.length;j++){if(line.groups[j].frame!==null){next=line.groups[j];break;}}
+  const i=line.groups.indexOf(g),prev=line.groups[i-1],next=line.groups[i+1],f=g.frame+delta;
   if(f<0||(prev&&f<=prev.frame)||(next&&f>=next.frame)||f>(line.hardMax??project.durationFrames-1)){toast('已到相邻格或下一句的边界，不能再移动',true);return;}
   pushUndo();g.frame=f;state.dirty=true;renderAll();toast(`「${lineText(g)}」${delta<0?'提前':'推后'} 1 帧 → f${f}（${(f/project.fps).toFixed(3)}s）`);
 }
@@ -326,7 +319,7 @@ function startCoarse(){
   const line=currentLine();if(!refreshLineMeta(line))return;
   if(state.mode==='coarse'){stopRecording();return;}
   if(state.mode==='mark')return;
-  // 粗打永远是“一字一拍”：先把可调区展开为单字格，不碰锁定区。原分组/时间可撤销恢复。
+  // 粗打永远是“一字一拍”：只展开已解锁的整句，不碰锁定句。原分组/时间可撤销恢复。
   pushUndo();const rebuilt=[];
   for(const g of line.groups){
     if(!g.editable){rebuilt.push(g);continue;}
@@ -343,7 +336,7 @@ function stampGroup(id){
   const line=currentLine();const next=pendingGroups(line)[0];if(!next)return;
   if(id!==next.id){toast(`按歌曲顺序，下一格应是「${lineText(next)}」`,true);return;}
   const latency=Number($('#latency').value)||0;let f=Math.round((audio.currentTime-latency/1000)*project.fps);
-  const eg=editableGroups(line),k=eg.indexOf(next);const prev=eg[k-1],bounds=editBounds(line,next);let min=bounds.min,max=bounds.max;
+  const eg=editableGroups(line),k=eg.indexOf(next);const prev=eg[k-1],bounds=editBounds(line);let min=bounds.min,max=bounds.max;
   if(prev&&prev.frame!==null)min=Math.max(min,prev.frame+1);
   if(f<min||f>max){toast(`这一下落在允许范围外；应在 f${min}–f${max}（${(min/project.fps).toFixed(3)}–${(max/project.fps).toFixed(3)}s）`,true);return;}
   pushUndo();next.frame=f;state.dirty=true;state.previewKey='__force__';
@@ -412,7 +405,7 @@ async function init(){
     for(const l of state.lines){const v=Number(storedLead[l.id]);l.leadIn=Number.isFinite(v)?Math.max(0,Math.min(15,v)):DEFAULT_LEAD_IN;}
     setInitialBounds(state.lines);syncLeadInput();
     ui.seek.min=0;renderAll();seekLineStart();savePill();requestAnimationFrame(tick);
-    window.__tapper={state,audio,currentLine,stampGroup,startRecording,startCoarse,coarseTap,playReview,mergeSelection,splitSelection,nudge,toggleGroupLock,manualObject};
+    window.__tapper={state,audio,currentLine,stampGroup,startRecording,startCoarse,coarseTap,playReview,mergeSelection,splitSelection,nudge,toggleLineLock,manualObject};
   }catch(e){document.body.innerHTML='<div style="padding:40px;color:#fff"><h2>载入失败</h2><p>'+e.message+'</p></div>';console.error(e);}
 }
 $('#btn-save').addEventListener('click',save);$('#btn-export').addEventListener('click',downloadJSON);
