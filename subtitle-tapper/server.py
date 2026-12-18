@@ -101,12 +101,9 @@ class Tapper:
                 if len({e[2] for e in es}) != 1 or len({e[3] for e in es}) != 1:
                     raise ValueError(f"第 {i} 句「{g.get('text','')}」跨行或混合普通/强调样式")
                 row, heavy = es[0][2], es[0][3]
-                editable_flags = [e[0] in self.editable for e in es]
-                if len(set(editable_flags)) != 1:
-                    raise ValueError(f"第 {i} 句不能把可编辑字与锁定字合并")
-                editable = editable_flags[0]
-                if bool(g.get("editable")) != editable or g.get("row") != row or bool(g.get("heavy")) != heavy:
+                if not isinstance(g.get("editable"), bool) or g.get("row") != row or bool(g.get("heavy")) != heavy:
                     raise ValueError(f"第 {i} 句分组元数据不一致")
+                editable = g["editable"]
                 if "".join(e[1] for e in es) != g.get("text"):
                     raise ValueError(f"第 {i} 句分组文字不一致")
                 strength = g.get("strength", 3 if heavy else 2)
@@ -116,8 +113,6 @@ class Tapper:
                     raise ValueError(f"第 {i} 句「{g.get('text','')}」出场力度必须是1–4")
                 if not isinstance(bold, bool) or not isinstance(red, bool):
                     raise ValueError(f"第 {i} 句「{g.get('text','')}」加粗/标红必须是布尔值")
-                if not editable and (strength != (3 if heavy else 2) or bold is not True or red is not bool(heavy)):
-                    raise ValueError(f"第 {i} 句「{g.get('text','')}」是锁定格，不能改样式")
                 frame = g.get("frame")
                 if frame is None and allow_pending and editable:
                     # 自动保存的半成品：允许可编辑组尚未打点，但不能拿去生成渲染器时间表。
@@ -127,8 +122,6 @@ class Tapper:
                     raise ValueError(f"第 {i} 句「{g.get('text','')}」还没有打点")
                 if not 0 <= frame < self.duration_frames:
                     raise ValueError(f"第 {i} 句帧号超出范围")
-                if not editable and frame != es[0][4]:
-                    raise ValueError(f"第 {i} 句「{g.get('text','')}」已锁定，不能改动")
                 if frame < last_frame:
                     raise ValueError(f"第 {i} 句时间顺序倒退：「{g.get('text','')}」")
                 last_frame = frame; seen += keys
