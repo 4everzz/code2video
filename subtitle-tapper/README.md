@@ -12,6 +12,17 @@ python -X utf8 "<你的工作区>/code2video/subtitle-tapper/server.py" --projec
 
 服务器只监听 `127.0.0.1`，默认端口 `18765`（占用会自动找后续端口），启动后打开默认浏览器。窗口保持打开，按 `Ctrl+C` 停止。
 
+## 歌词分句：每段至少 5 秒
+
+`lyric_chunker.py` 用于歌曲进入后的歌词分句/处理分段：LRC 原句不拆，从当前片段首句起按顺序累计，跨过 5 秒边界的那一句整句带进当前片段（向上取整到该句结束）；末尾不足 5 秒并回前一段。整首歌总长不足 5 秒时保留一段并标记 `meetsMin=false`。
+
+```powershell
+python -X utf8 subtitle-tapper/lyric_chunker.py "<歌词.lrc>" --min-seconds 5 --song-end <MP3总秒数>
+```
+
+加 `--json` 可输出每段 `start/end/duration/meetsMin/text/lines`。LRC 只有句首时间时，每句结束时间取下一句开始时间；最后一句需要从 MP3 实测的总时长。这个分组用于叙事/处理片段，不改变打点台里按原始句目逐句校音的粒度。
+
+
 ## 页面怎么用
 
 1. 左侧每句旁有独立锁按钮：`🔓` 表示整句可修改，点一下变 `🔒` 就锁住整句，再点一下解锁整句。正文纸上的字格不再单独上锁；初始哪些句子开放由项目配置的 `editable` 决定。先锁住已经准确的句子，只解锁对不上的问题句。
