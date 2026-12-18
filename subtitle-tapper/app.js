@@ -161,7 +161,7 @@ function renderPaper(){
   }else if(state.mode==='mark'){
     const next=pendingGroups(line)[0];$('#record-title').textContent='正在打点 · 等声音出现';$('#record-help').textContent=next?`下一格：「${lineText(next)}」　点击这个方格或按空格记录`:'打点完成';
   }else if(pendingGroups(line).length){const n=pendingGroups(line).length;$('#record-title').textContent=`有 ${n} 组字尚未定时`;$('#record-help').textContent='点“继续打点”只补这些待定格，已标好的格会保留；正在播放时也可直接点红色虚线格记录当前时刻。';}
-  else{$('#record-title').textContent='听歌打点';$('#record-help').textContent='点“重录本段”会清空本句可调格再重标。只想改某格，可先选中它；合并新格后可直接补打。记录的是首次明显出现帧。';}
+  else{$('#record-title').textContent='对不准时用打点台';$('#record-help').textContent='先点“粗打整句”按空格逐拍，再合并字组并用 ←/→ 逐帧推早推后；局部补打才用“重录本段”。记录的是首次明显出现帧。';}
 }
 function editBounds(line){
   let min=0,max=line.hardMax??(project.durationFrames-1);
