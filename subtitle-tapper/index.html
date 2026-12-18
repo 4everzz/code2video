@@ -73,6 +73,12 @@
             <button type="button" class="strength-btn" data-strength="3">强</button>
             <button type="button" class="strength-btn" data-strength="4">重击</button>
           </div>
+          <div class="style-size" title="调整所选字组的相对字号；只影响该字组，不改整句其他字">
+            <span class="style-name">字体大小</span>
+            <input id="style-font-scale" type="range" min="60" max="160" step="5" value="100" aria-label="所选字组字体大小">
+            <output id="style-font-scale-output">100%</output>
+            <button type="button" id="style-font-reset">标准</button>
+          </div>
           <label class="style-check"><input id="style-bold" type="checkbox"> 加粗</label>
           <label class="style-check"><input id="style-red" type="checkbox"> 标红／强调色</label>
           <span id="style-hint" class="style-hint">先点选一个已经定时的可调格</span>

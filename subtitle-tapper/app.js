@@ -31,7 +31,8 @@ function rawBounds(raw,fps,dur){
   const fons=raw.map(x=>Math.min(...x.rows.flat().flatMap(p=>p.impact))-1);
   return raw.map((x,i)=>{const f_on=fons[i];const imp=x.rows.flat().flatMap(p=>p.impact);const hold=x.end_hold??(imp[imp.length-1]+Math.trunc(HOLD_AFTER*fps));const next=i+1<raw.length?fons[i+1]:1e9;return {f_on,f_off:Math.min(next,hold,Math.trunc((dur-1.2)*fps))};});
 }
-function defaultStyle(heavy){return {strength:heavy?3:2,bold:true,red:Boolean(heavy)};}
+function normalizeFontScale(v){const n=Number(v);return Number.isFinite(n)&&n>=0.6&&n<=1.6?n:1;}
+function defaultStyle(heavy){return {strength:heavy?3:2,bold:true,red:Boolean(heavy),fontScale:1};}
 function normalize(raw, bounds, targets, fps){
   const lines=[];
   for(const ln of raw){
@@ -76,7 +77,7 @@ function restoreSaved(saved, fresh){
         const chars=[]; for(const ch of sg.chars||[]){const c=byKey.get(ch.key??ch);if(!c||used.has(c.key))throw Error('bad chars');chars.push(c);used.add(c.key);}
         if(!chars.length)throw Error('empty');
         if(sg.frame!==null&&(!Number.isInteger(sg.frame)||sg.frame<0||sg.frame>=project.durationFrames))throw Error('bad frame');
-        ng.push({id:sg.id,row:chars[0].row,heavy:chars[0].heavy,editable:Boolean(sg.editable),frame:sg.frame,chars,strength:Number.isInteger(sg.strength)&&sg.strength>=1&&sg.strength<=4?sg.strength:(chars[0].heavy?3:2),bold:sg.bold===undefined?true:Boolean(sg.bold),red:sg.red===undefined?Boolean(chars[0].heavy):Boolean(sg.red)});
+        ng.push({id:sg.id,row:chars[0].row,heavy:chars[0].heavy,editable:Boolean(sg.editable),frame:sg.frame,chars,strength:Number.isInteger(sg.strength)&&sg.strength>=1&&sg.strength<=4?sg.strength:(chars[0].heavy?3:2),bold:sg.bold===undefined?true:Boolean(sg.bold),red:sg.red===undefined?Boolean(chars[0].heavy):Boolean(sg.red),fontScale:normalizeFontScale(sg.fontScale)});
       }
       if(used.size!==byKey.size)throw Error('missing chars');
       const lineEditable=ng.some(g=>g.editable);ng.forEach(g=>g.editable=lineEditable);line.groups=ng;line.editable=lineEditable;
@@ -93,7 +94,7 @@ function editableGroups(line=currentLine()){return line.groups.filter(g=>g.edita
 function pendingGroups(line=currentLine()){return editableGroups(line).filter(g=>g.frame===null);}
 function lineText(g){return g.chars.map(c=>c.ch).join('');}
 function manualObject(){
-  return {schema:'code2video.manual-cues.v1',projectId:project.id,fps:project.fps,baselineId:project.baselineId,source:'manual-tapping',latencyMs:Number($('#latency').value)||0,lines:state.lines.map(l=>({id:l.id,text:l.text,editable:refreshLineMeta(l),endExclusiveFrame:l.bounds.f_off,groups:l.groups.map(g=>({id:g.id,text:lineText(g),row:g.row,heavy:g.heavy,editable:g.editable,frame:g.frame,strength:g.strength??(g.heavy?3:2),bold:g.bold!==false,red:Boolean(g.red),chars:g.chars.map(c=>c.key)}))}))};
+  return {schema:'code2video.manual-cues.v1',projectId:project.id,fps:project.fps,baselineId:project.baselineId,source:'manual-tapping',latencyMs:Number($('#latency').value)||0,lines:state.lines.map(l=>({id:l.id,text:l.text,editable:refreshLineMeta(l),endExclusiveFrame:l.bounds.f_off,groups:l.groups.map(g=>({id:g.id,text:lineText(g),row:g.row,heavy:g.heavy,editable:g.editable,frame:g.frame,strength:g.strength??(g.heavy?3:2),bold:g.bold!==false,red:Boolean(g.red),fontScale:normalizeFontScale(g.fontScale),chars:g.chars.map(c=>c.key)}))}))};
 }
 
 function renderLineList(){
@@ -126,7 +127,7 @@ function renderPaper(){
   $('#paper').setAttribute('data-line',line.id);
   for(const g of line.groups){
     const b=document.createElement('button');const isSel=state.selection.has(g.id);const isPending=g.frame===null;const isNext=state.mode==='mark'&&pendingGroups(line)[0]?.id===g.id;
-    b.className='group'+(g.heavy?' heavy':'')+(g.red?' accent':'')+(g.editable?'':' locked')+(isSel?' selected':'')+(isPending?' pending':'')+(isNext?' next':'');b.dataset.group=g.id;b.setAttribute('aria-label',lineText(g)+(g.editable?'':' 已锁定'));
+    b.className='group'+(g.heavy?' heavy':'')+(g.red?' accent':'')+(g.editable?'':' locked')+(isSel?' selected':'')+(isPending?' pending':'')+(isNext?' next':'');b.dataset.group=g.id;b.style.setProperty('--group-scale',String(normalizeFontScale(g.fontScale)));b.setAttribute('aria-label',lineText(g)+(g.editable?'':' 已锁定'));
     b.innerHTML=`<span class="group-char">${g.chars.map(c=>`<span class="char-glyph" data-char-key="${c.key}">${c.ch}</span>`).join('')}</span><span class="group-time">${isPending?'待打点':`f${String(g.frame).padStart(4,'0')} · ${(g.frame/project.fps).toFixed(3)}s`}</span>`;
     b.title=g.editable?(isPending?'等待点击打点':'单击只选这一格；长按后拖到相邻格可合成一组；长按组内某字拖出去可拆成单字'):'整句已锁定；点左侧句目旁的锁可解锁';
     b.addEventListener('click',e=>onGroupClick(g.id,e));
@@ -141,7 +142,8 @@ function renderPaper(){
   const curStrength=sg?(sg.strength??(sg.heavy?3:2)):null;
   document.querySelectorAll('.strength-btn').forEach(b=>{b.disabled=!sg;b.classList.toggle('active',sg&&Number(b.dataset.strength)===curStrength);});
   const boldBox=$('#style-bold'),redBox=$('#style-red');boldBox.disabled=!sg;redBox.disabled=!sg;boldBox.checked=sg?sg.bold!==false:false;redBox.checked=sg?Boolean(sg.red):false;boldBox.closest('label').classList.toggle('disabled',!sg);redBox.closest('label').classList.toggle('disabled',!sg);
-  $('#style-hint').textContent=sg?`正在设置「${lineText(sg)}」：出场力度、粗细、颜色可独立调整`:'未选格不会改样式 · 普通字默认：标准＋加粗＋不标红；原强调字默认：强＋加粗＋标红';
+  const sizeInput=$('#style-font-scale'),sizeOut=$('#style-font-scale-output'),sizeReset=$('#style-font-reset'),curScale=sg?normalizeFontScale(sg.fontScale):1;sizeInput.disabled=!sg;sizeReset.disabled=!sg||Math.abs(curScale-1)<1e-6;sizeInput.value=String(Math.round(curScale*100));sizeOut.textContent=Math.round(curScale*100)+'%';
+  $('#style-hint').textContent=sg?`正在设置「${lineText(sg)}」：字体大小、出场力度、粗细、颜色可独立调整`:'未选格不会改样式 · 普通字默认：100%＋标准＋加粗＋不标红；原强调字默认：100%＋强＋加粗＋标红';
   $('#btn-merge').disabled=state.mode!=='review'||sel.length<2||sel.some(g=>!g.editable);
   $('#btn-split').disabled=state.mode!=='review'||!sel.length||sel.some(g=>!g.editable||g.chars.length<2);
   $('#btn-clear-sel').disabled=!sel.length;
@@ -220,13 +222,13 @@ function activateLongPress(tile,x,y){
   const cs=g.chars.find(c=>c.key===pressState.charKey);ghostEl=document.createElement('div');ghostEl.className='drag-ghost';ghostEl.textContent=cs?cs.ch:lineText(g);document.body.appendChild(ghostEl);moveGhost(x,y);
 }
 function moveGhost(x,y){if(ghostEl){ghostEl.style.left=x+'px';ghostEl.style.top=y+'px';}}
-function canMergeWhole(a,b){if(!a||!b||!a.editable||!b.editable)return false;const line=currentLine();return Math.abs(line.groups.indexOf(a)-line.groups.indexOf(b))===1&&a.row===b.row&&a.heavy===b.heavy;}
+function canMergeWhole(a,b){if(!a||!b||!a.editable||!b.editable)return false;const line=currentLine();return Math.abs(line.groups.indexOf(a)-line.groups.indexOf(b))===1&&a.row===b.row&&a.heavy===b.heavy&&normalizeFontScale(a.fontScale)===normalizeFontScale(b.fontScale);}
 function dropTargetAt(x,y){
   if(!pressState)return{target:null,outside:false};const el=document.elementFromPoint(x,y),tile=el?.closest('.group'),line=currentLine(),src=line.groups.find(g=>g.id===pressState.gid);if(!src)return{target:null,outside:true};
   if(pressState.charKey){
     const ci=src.chars.findIndex(c=>c.key===pressState.charKey),c=src.chars[ci],si=line.groups.indexOf(src);if(!tile)return{target:null,outside:true};
     const tid=tile.dataset.group;if(tid===src.id)return{target:null,outside:false};const tg=line.groups.find(g=>g.id===tid),ti=line.groups.indexOf(tg);
-    const ok=tg&&tg.editable&&tg.row===c.row&&tg.heavy===c.heavy&&((ci===src.chars.length-1&&ti===si+1)||(ci===0&&ti===si-1));return{target:ok?tid:null,outside:false};
+    const ok=tg&&tg.editable&&tg.row===c.row&&tg.heavy===c.heavy&&normalizeFontScale(tg.fontScale)===normalizeFontScale(src.fontScale)&&((ci===src.chars.length-1&&ti===si+1)||(ci===0&&ti===si-1));return{target:ok?tid:null,outside:false};
   }
   if(!tile||tile.dataset.group===src.id)return{target:null,outside:false};const tg=line.groups.find(g=>g.id===tile.dataset.group);return{target:tg&&canMergeWhole(src,tg)?tg.id:null,outside:false};
 }
@@ -238,7 +240,7 @@ function onLongPressEnd(e){
   if(!pressState||e.pointerId!==pressState.pointerId)return;if(!pressState.active){clearTimeout(pressState.timer);pressState=null;clearDropHints();return;}
   e.preventDefault();const {gid,charKey}=pressState,info=dropTargetAt(e.clientX,e.clientY);suppressClickUntil=performance.now()+100;cancelLongPress();finishDrop(gid,charKey,info.target,info.outside);
 }
-function cloneStyle(g){return{strength:g.strength??(g.heavy?3:2),bold:g.bold!==false,red:Boolean(g.red)};}
+function cloneStyle(g){return{strength:g.strength??(g.heavy?3:2),bold:g.bold!==false,red:Boolean(g.red),fontScale:normalizeFontScale(g.fontScale)};}
 function extractedGroup(g,chars){return{id:'u'+(state.gid++),row:g.row,heavy:g.heavy,editable:true,frame:g.frame,chars,...cloneStyle(g)};}
 function finishDrop(gid,charKey,targetId,outside){
   const line=currentLine(),src=line.groups.find(g=>g.id===gid);if(!src)return;
@@ -254,7 +256,7 @@ function finishDrop(gid,charKey,targetId,outside){
     if(!outside||src.chars.length<2){toast('把组内某个字拖到格子外面，就能单独拆出来',true);return;}
     pushUndo();const prefix=src.chars.slice(0,ci),suffix=src.chars.slice(ci+1),parts=[];if(prefix.length)parts.push(extractedGroup(src,prefix));const alone=extractedGroup(src,[c]);parts.push(alone);if(suffix.length)parts.push(extractedGroup(src,suffix));line.groups.splice(si,1,...parts);state.selection=new Set([alone.id]);state.dirty=true;state.previewKey='__force__';renderAll();toast(`已把「${c.ch}」拖出来成为独立的字，时间暂时保留`);return;
   }
-  if(!targetId)return;const tg=line.groups.find(g=>g.id===targetId);if(!canMergeWhole(src,tg)){toast('只能拖到紧邻的同字号可调格',true);return;}
+  if(!targetId)return;const tg=line.groups.find(g=>g.id===targetId);if(!canMergeWhole(src,tg)){toast('只能拖到紧邻、同类且字体大小相同的可调格',true);return;}
   const si=line.groups.indexOf(src),ti=line.groups.indexOf(tg),left=Math.min(si,ti),ordered=si<ti?[src,tg]:[tg,src];pushUndo();const ng={id:'u'+(state.gid++),row:ordered[0].row,heavy:ordered[0].heavy,editable:true,frame:null,chars:ordered.flatMap(g=>g.chars),...cloneStyle(ordered[0])};line.groups.splice(left,2,ng);state.selection=new Set([ng.id]);state.dirty=true;state.previewKey='__force__';renderAll();toast(`已把相邻字拖成一组「${lineText(ng)}」。其他格时间保留，这一组等待补打点`);
 }
 function mergeSelection(){
@@ -265,13 +267,14 @@ function mergeSelection(){
   if(sel.some(g=>!g.editable)){toast('锁定的格子不能参与合并',true);return;}
   if(new Set(sel.map(g=>g.row)).size>1){toast('不要跨换行合并；它们不在正文纸的同一行',true);return;}
   if(new Set(sel.map(g=>g.heavy)).size>1){toast('强调字和普通字字号不同，不能合在同一格',true);return;}
-  pushUndo();const ordered=idx.map(i=>line.groups[i]);const ng={id:'u'+(state.gid++),row:ordered[0].row,heavy:ordered[0].heavy,editable:true,frame:null,chars:ordered.flatMap(g=>g.chars),strength:ordered[0].strength??(ordered[0].heavy?3:2),bold:ordered[0].bold!==false,red:Boolean(ordered[0].red)};line.groups.splice(idx[0],idx.length,ng);state.selection.clear();state.mode='review';state.dirty=true;state.previewKey='__force__';renderAll();toast(`已合并为「${lineText(ng)}」。点“继续打点”只补这一格，已标好的其他格保留`);
+  if(new Set(sel.map(g=>normalizeFontScale(g.fontScale))).size>1){toast('字体大小不同的格不能合并；先调成相同大小',true);return;}
+  pushUndo();const ordered=idx.map(i=>line.groups[i]);const ng={id:'u'+(state.gid++),row:ordered[0].row,heavy:ordered[0].heavy,editable:true,frame:null,chars:ordered.flatMap(g=>g.chars),strength:ordered[0].strength??(ordered[0].heavy?3:2),bold:ordered[0].bold!==false,red:Boolean(ordered[0].red),fontScale:normalizeFontScale(ordered[0].fontScale)};line.groups.splice(idx[0],idx.length,ng);state.selection.clear();state.mode='review';state.dirty=true;state.previewKey='__force__';renderAll();toast(`已合并为「${lineText(ng)}」。点“继续打点”只补这一格，已标好的其他格保留`);
 }
 function splitSelection(){
   const line=currentLine();const sel=line.groups.filter(g=>state.selection.has(g.id));
   if(!sel.length||sel.some(g=>!g.editable||g.chars.length<2)){toast('请选择要拆开的、已合并的格子',true);return;}
   pushUndo();const newSel=new Set();
-  for(const g of sel){const i=line.groups.indexOf(g);const singles=g.chars.map(c=>{const ng={id:'u'+(state.gid++),row:c.row,heavy:c.heavy,editable:true,frame:g.frame,chars:[c],strength:g.strength??(g.heavy?3:2),bold:g.bold!==false,red:Boolean(g.red)};newSel.add(ng.id);return ng;});line.groups.splice(i,1,...singles);}
+  for(const g of sel){const i=line.groups.indexOf(g);const singles=g.chars.map(c=>{const ng={id:'u'+(state.gid++),row:c.row,heavy:c.heavy,editable:true,frame:g.frame,chars:[c],strength:g.strength??(g.heavy?3:2),bold:g.bold!==false,red:Boolean(g.red),fontScale:normalizeFontScale(g.fontScale)};newSel.add(ng.id);return ng;});line.groups.splice(i,1,...singles);}
   state.selection.clear();state.mode='review';state.dirty=true;state.previewKey='__force__';renderAll();toast('已拆成单字格；各自的时间暂时保留，重录可分别打点');
 }
 function nudge(delta){
@@ -323,7 +326,7 @@ function startCoarse(){
   pushUndo();const rebuilt=[];
   for(const g of line.groups){
     if(!g.editable){rebuilt.push(g);continue;}
-    for(const c of g.chars)rebuilt.push({id:'u'+(state.gid++),row:c.row,heavy:c.heavy,editable:true,frame:null,chars:[c],strength:g.strength??(g.heavy?3:2),bold:g.bold!==false,red:Boolean(g.red)});
+    for(const c of g.chars)rebuilt.push({id:'u'+(state.gid++),row:c.row,heavy:c.heavy,editable:true,frame:null,chars:[c],strength:g.strength??(g.heavy?3:2),bold:g.bold!==false,red:Boolean(g.red),fontScale:normalizeFontScale(g.fontScale)});
   }
   line.groups=rebuilt;state.mode='coarse';state.selection.clear();state.dirty=true;state.previewKey='__force__';playIntent='coarse';beginTimedPlayback('coarse','coarse');
 }
@@ -380,7 +383,7 @@ function updatePreview(force=false,fi=null){
   stage.classList.remove('preroll');ui.empty.className='stage-empty';ui.empty.textContent='按 P 播放，听声音出现的时刻点击对应方格';
   const visible=line.groups.filter(g=>g.frame!==null&&g.frame<=fi);const key=line.id+'|'+visible.map(g=>g.id+':'+g.frame).join(',');
   if(force||key!==state.previewKey){state.previewKey=key;ui.preview.innerHTML='';
-    for(const g of visible){const span=document.createElement('span');const strength=g.strength??(g.heavy?3:2);span.className='pv-group force-'+strength+(g.heavy?' keyword':'');const isNew=!force&&state.previewPrev&&!state.previewPrev.has(g.id)&&!audio.paused;for(const c of g.chars){const s=document.createElement('span');s.className='pv-char'+(g.bold!==false?' bold':'')+(g.red?' accent':'')+(isNew?' just':'');s.textContent=c.ch;span.appendChild(s);}ui.preview.appendChild(span);}
+    for(const g of visible){const span=document.createElement('span');const strength=g.strength??(g.heavy?3:2);span.className='pv-group force-'+strength+(g.heavy?' keyword':'');span.style.setProperty('--font-scale',String(normalizeFontScale(g.fontScale)));const isNew=!force&&state.previewPrev&&!state.previewPrev.has(g.id)&&!audio.paused;for(const c of g.chars){const s=document.createElement('span');s.className='pv-char'+(g.bold!==false?' bold':'')+(g.red?' accent':'')+(isNew?' just':'');s.textContent=c.ch;span.appendChild(s);}ui.preview.appendChild(span);}
     state.previewPrev=new Set(visible.map(g=>g.id));
   }
   ui.empty.style.display=visible.length?'none':'block';
@@ -421,6 +424,8 @@ $('#lead-minus').addEventListener('click',()=>setLeadIn(getLead()-0.5));$('#lead
 document.querySelectorAll('.strength-btn').forEach(b=>b.addEventListener('click',()=>{const n=Number(b.dataset.strength);setGroupStyle({strength:n},'出场力度：'+b.textContent);}));
 $('#style-bold').addEventListener('change',e=>setGroupStyle({bold:e.target.checked},e.target.checked?'加粗：开':'加粗：关'));
 $('#style-red').addEventListener('change',e=>setGroupStyle({red:e.target.checked},e.target.checked?'标红／强调色：开':'标红／强调色：关'));
+$('#style-font-scale').addEventListener('change',e=>{const pct=Math.max(60,Math.min(160,Number(e.target.value)||100));setGroupStyle({fontScale:pct/100},'字体大小：'+pct+'%');});
+$('#style-font-reset').addEventListener('click',()=>setGroupStyle({fontScale:1},'字体大小：100%'));
 
 audio.addEventListener('ended',syncPlayButton);
 window.addEventListener('pointermove',onLongPressMove,{passive:false});

@@ -113,6 +113,9 @@ class Tapper:
                     raise ValueError(f"第 {i} 句「{g.get('text','')}」出场力度必须是1–4")
                 if not isinstance(bold, bool) or not isinstance(red, bool):
                     raise ValueError(f"第 {i} 句「{g.get('text','')}」加粗/标红必须是布尔值")
+                font_scale = g.get("fontScale", 1)
+                if isinstance(font_scale, bool) or not isinstance(font_scale, (int, float)) or not 0.6 <= font_scale <= 1.6:
+                    raise ValueError(f"第 {i} 句「{g.get('text','')}」字号必须在60%–160%")
                 frame = g.get("frame")
                 if frame is None and allow_pending and editable:
                     # 自动保存的半成品：允许可编辑组尚未打点，但不能拿去生成渲染器时间表。
@@ -127,7 +130,7 @@ class Tapper:
                 last_frame = frame; seen += keys
                 rows[row].append({"text": "".join(e[1] for e in es), "kw": g["text"] if heavy else "",
                                   "chars": [frame / self.fps] * len(es), "impact": [frame + 1] * len(es),
-                                  "strength": strength, "bold": bold, "red": red})
+                                  "strength": strength, "bold": bold, "red": red, "fontScale": round(float(font_scale), 3)})
             if len({bool(g.get("editable")) for g in groups}) != 1:
                 raise ValueError(f"第 {i} 句必须按整句统一锁定或解锁")
             if seen != emitter:
