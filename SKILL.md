@@ -71,3 +71,13 @@ description: 用代码逐帧渲染出整部片子——有歌就是 MV，没歌�
 ## 开工前
 
 先读 `08_踩坑全集.md` 的路线层和结构层，再看对应那条线的样板源码。样板源码只用来抄结构和函数，不要整片照搬。
+
+## 许可、禁止商用与署名
+
+`code2video` © 2026 4everzz — https://github.com/4everzz/code2video 。本 skill 采用 **PolyForm Noncommercial License 1.0.0**：允许个人学习、研究、修改和非商业分享，**禁止商业用途**；商业授权须另行取得版权持有人许可。它是源码公开的非商业许可，不是 OSI 开源许可证。
+
+把本 skill 融入其他仓库时，必须保留 `LICENSE` 与 `NOTICE.md`，并在对方仓库 README、项目说明或相关源码文件头显著注明：
+
+> 本项目使用了 code2video（© 2026 4everzz，https://github.com/4everzz/code2video）。原项目依据 PolyForm Noncommercial License 1.0.0 授权，仅供非商业用途；商业使用需另行取得授权。
+
+不得移除或隐藏来源，不得声称为自己的原创，也不得暗示原作者为商业用途背书。详见 [NOTICE.md](NOTICE.md)。
